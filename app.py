@@ -1,11 +1,19 @@
 
 import streamlit as st
 import pandas as pd
-from datetime import datetime
+from datetime import datetime, timezone
+
+from aats.scout import run_scout
+from aats.market_analysis import analyse_market
+from aats.holders import analyse_holders
+from aats.security import inspect_token_security
+from aats.skeptic import skeptic_agent
+from aats.chief import chief_decision
+from aats.risk_manager import risk_manager
+
 
 # ==========================================
-# AATS - AI AUTONOMOUS TRADING SYSTEM
-# PAPER TRADING VERSION
+# AATS — PAPER TRADING
 # ==========================================
 
 st.set_page_config(
@@ -14,18 +22,16 @@ st.set_page_config(
     layout="wide"
 )
 
-# CONFIGURAÇÕES
-INITIAL_BALANCE = 100.0
-MAX_TRADE = 10.0
-MAX_DAILY_LOSS = 3.0
-MAX_POSITIONS = 5
+INITIAL_CAPITAL = 100.00
 
-# ==========================================
-# ESTADO DA APLICAÇÃO
-# ==========================================
+if "scan_results" not in st.session_state:
+    st.session_state.scan_results = None
+
+if "audit_report" not in st.session_state:
+    st.session_state.audit_report = None
 
 if "balance" not in st.session_state:
-    st.session_state.balance = INITIAL_BALANCE
+    st.session_state.balance = INITIAL_CAPITAL
 
 if "positions" not in st.session_state:
     st.session_state.positions = []
@@ -33,395 +39,453 @@ if "positions" not in st.session_state:
 if "history" not in st.session_state:
     st.session_state.history = []
 
-if "daily_pnl" not in st.session_state:
-    st.session_state.daily_pnl = 0.0
-
-if "analysis" not in st.session_state:
-    st.session_state.analysis = None
 
 # ==========================================
-# AGENTE SCOUT
+# HELIUS RPC SECRET
 # ==========================================
 
-def scout_analysis(market_cap, volume, liquidity,
-                   holder_growth, top5, dev_holding):
-
-    score = 0
-    warnings = []
-
-    if market_cap <= 3_000_000:
-        score += 1
-    else:
-        warnings.append("Market cap acima de 3M")
-
-    if liquidity >= 3_000:
-        score += 1
-    else:
-        warnings.append("Liquidez insuficiente")
-
-    if market_cap > 0 and volume / market_cap >= 0.10:
-        score += 1
-    else:
-        warnings.append("Volume relativo baixo")
-
-    if holder_growth >= 30:
-        score += 1
-    else:
-        warnings.append("Crescimento de holders baixo")
-
-    if top5 < 30:
-        score += 1
-    else:
-        warnings.append("Concentração elevada nos Top 5")
-
-    if dev_holding < 10:
-        score += 1
-    else:
-        warnings.append("Holdings do developer elevadas")
-
-    return score, warnings
+try:
+    RPC_URL = st.secrets.get("HELIUS_RPC_URL", "")
+except Exception:
+    RPC_URL = ""
 
 
 # ==========================================
-# AGENTE SKEPTIC
+# HEADER
 # ==========================================
 
-def skeptic_review(data):
-    critical_risks = []
-    missing_data = []
+st.title("🚀 AATS — AI Autonomous Trading System")
 
-    if not data["mint_revoked"]:
-        critical_risks.append("Mint authority não revogada")
+st.caption(
+    "Solana token intelligence | Multi-agent analysis | Risk management"
+)
 
-    if not data["freeze_revoked"]:
-        critical_risks.append("Freeze authority não revogada")
+st.warning(
+    "PAPER TRADING — Apenas análise e simulação. "
+    "Não são executadas transações reais."
+)
 
-    if not data["metadata_verified"]:
-        missing_data.append("Metadata não verificada")
+st.info(
+    "CHARTS, NEWS e SENTIMENT ainda não estão implementados. "
+    "O CHIEF bloqueia operações enquanto estes agentes não aprovarem."
+)
 
-    if not data["holders_verified"]:
-        missing_data.append("Distribuição de holders não verificada")
-
-    if data["liquidity"] < 3000:
-        critical_risks.append("Liquidez abaixo do mínimo")
-
-    veto = bool(critical_risks or missing_data)
-
-    return {
-        "veto": veto,
-        "critical_risks": critical_risks,
-        "missing_data": missing_data
-    }
-
-
-# ==========================================
-# RISK MANAGER
-# ==========================================
-
-def risk_manager(amount, skeptic, score):
-    blockers = []
-
-    if skeptic["veto"]:
-        blockers.append("SKEPTIC VETO ACTIVE")
-
-    if amount <= 0 or amount > MAX_TRADE:
-        blockers.append("Valor da operação inválido")
-
-    if amount > st.session_state.balance:
-        blockers.append("Saldo insuficiente")
-
-    if len(st.session_state.positions) >= MAX_POSITIONS:
-        blockers.append("Máximo de posições atingido")
-
-    if st.session_state.daily_pnl <= -MAX_DAILY_LOSS:
-        blockers.append("Limite de perda diária atingido")
-
-    if score < 4:
-        blockers.append("SCOUT score insuficiente")
-
-    return {
-        "approved": len(blockers) == 0,
-        "blockers": blockers
-    }
-
-
-# ==========================================
-# INTERFACE
-# ==========================================
-
-st.title("🚀 AATS — Solana AI Trading System")
-st.caption("Autonomous analysis | Risk control | Paper Trading")
-st.warning("MODO SIMULAÇÃO — Nenhum dinheiro real será utilizado.")
-
-# SALDOS
-invested = sum(p["amount"] for p in st.session_state.positions)
-total_value = st.session_state.balance + invested
-
-c1, c2, c3, c4 = st.columns(4)
-
-c1.metric("Saldo disponível", f"€{st.session_state.balance:.2f}")
-c2.metric("Capital inicial", f"€{INITIAL_BALANCE:.2f}")
-c3.metric("Investido", f"€{invested:.2f}")
-c4.metric("Resultado diário", f"€{st.session_state.daily_pnl:.2f}")
-
-st.divider()
 
 # ==========================================
 # SIDEBAR
 # ==========================================
 
 st.sidebar.title("⚙️ AATS Control")
+st.sidebar.write("**Network:** Solana")
+st.sidebar.write("**Mode:** Paper Trading")
+st.sidebar.write("**Initial capital:** €100")
+st.sidebar.write("**Maximum trade:** €10")
+st.sidebar.write("**Maximum daily loss:** €3")
+st.sidebar.write("**Maximum positions:** 3")
 
-st.sidebar.write("**Estado:** PAPER TRADING")
-st.sidebar.write("**Rede:** Solana")
-st.sidebar.write("**Capital virtual:** €100")
-st.sidebar.write("**Máximo por operação:** €10")
-st.sidebar.write("**Máximo de posições:** 5")
+if RPC_URL:
+    st.sidebar.success("RPC configurada")
+else:
+    st.sidebar.warning("RPC não configurada")
 
-if st.sidebar.button("🔄 Reiniciar simulação"):
-    for key in ["balance", "positions", "history",
-                "daily_pnl", "analysis"]:
-        if key in st.session_state:
-            del st.session_state[key]
+if st.sidebar.button("Reiniciar dados da sessão"):
+    for key in [
+        "scan_results",
+        "audit_report",
+        "balance",
+        "positions",
+        "history"
+    ]:
+        st.session_state.pop(key, None)
+
     st.rerun()
 
+
 # ==========================================
-# SCANNER MANUAL
+# PORTFOLIO
 # ==========================================
 
-st.header("🔎 Token Scanner")
+invested = sum(
+    position["amount"]
+    for position in st.session_state.positions
+)
 
-with st.form("token_analysis"):
+col1, col2, col3 = st.columns(3)
 
-    token_name = st.text_input("Nome do token", "DERP")
-    mint = st.text_input("Solana Token Mint Address")
+col1.metric(
+    "Saldo virtual",
+    f"€{st.session_state.balance:.2f}"
+)
 
-    col1, col2 = st.columns(2)
+col2.metric(
+    "Capital investido",
+    f"€{invested:.2f}"
+)
 
-    with col1:
-        market_cap = st.number_input(
-            "Market Cap (€)",
-            min_value=0.0,
-            value=500000.0
-        )
+col3.metric(
+    "Posições abertas",
+    len(st.session_state.positions)
+)
 
-        volume = st.number_input(
-            "Volume 24h (€)",
-            min_value=0.0,
-            value=100000.0
-        )
-
-        liquidity = st.number_input(
-            "Liquidez (€)",
-            min_value=0.0,
-            value=15000.0
-        )
-
-    with col2:
-        holder_growth = st.number_input(
-            "Crescimento de holders (%)",
-            value=35.0
-        )
-
-        top5 = st.number_input(
-            "Top 5 holders (%)",
-            min_value=0.0,
-            max_value=100.0,
-            value=20.0
-        )
-
-        dev_holding = st.number_input(
-            "Developer holdings (%)",
-            min_value=0.0,
-            max_value=100.0,
-            value=5.0
-        )
-
-    st.subheader("Verificações de segurança")
-
-    mint_revoked = st.checkbox(
-        "Mint authority revogada",
-        value=False
-    )
-
-    freeze_revoked = st.checkbox(
-        "Freeze authority revogada",
-        value=False
-    )
-
-    metadata_verified = st.checkbox(
-        "Metadata verificada",
-        value=False
-    )
-
-    holders_verified = st.checkbox(
-        "Distribuição de holders verificada",
-        value=False
-    )
-
-    analyze = st.form_submit_button("🧠 Analisar token")
+st.divider()
 
 
-if analyze:
+# ==========================================
+# SCOUT
+# ==========================================
 
-    if not mint.strip():
-        st.error("Introduz o endereço Mint do token.")
+st.header("🔎 SCOUT — Solana Token Scanner")
+
+st.write(
+    "Descoberta de tokens recentes e recolha automática "
+    "de dados de mercado através do DexScreener."
+)
+
+if st.button("🚀 Executar SCOUT", type="primary"):
+
+    with st.spinner("A procurar tokens Solana..."):
+
+        try:
+            scout_result = run_scout()
+
+            market_df = analyse_market(
+                scout_result["market_data"]
+            )
+
+            st.session_state.scan_results = market_df
+            st.session_state.audit_report = None
+
+            st.success(
+                f"Scanner concluído. "
+                f"{len(market_df)} tokens com dados de mercado."
+            )
+
+        except Exception as error:
+            st.error(f"Erro no SCOUT: {error}")
+
+
+# ==========================================
+# MARKET ANALYSIS
+# ==========================================
+
+if st.session_state.scan_results is not None:
+
+    df = st.session_state.scan_results
+
+    st.subheader("📊 Market Analysis")
+
+    if df.empty:
+
+        st.warning("Não foram encontrados dados de mercado.")
+
     else:
-        score, warnings = scout_analysis(
-            market_cap,
-            volume,
-            liquidity,
-            holder_growth,
-            top5,
-            dev_holding
+
+        st.metric(
+            "Tokens analisados",
+            len(df)
         )
 
-        skeptic = skeptic_review({
-            "mint_revoked": mint_revoked,
-            "freeze_revoked": freeze_revoked,
-            "metadata_verified": metadata_verified,
-            "holders_verified": holders_verified,
-            "liquidity": liquidity
-        })
+        display_columns = [
+            column for column in [
+                "Name",
+                "Symbol",
+                "Address",
+                "Price_USD",
+                "Liquidity_USD",
+                "Market_Cap_USD",
+                "Volume_24h_USD",
+                "Buy_Pressure",
+                "AATS_SCORE",
+                "STATUS"
+            ]
+            if column in df.columns
+        ]
 
-        st.session_state.analysis = {
-            "name": token_name,
-            "mint": mint,
-            "score": score,
-            "warnings": warnings,
-            "skeptic": skeptic
-        }
+        st.dataframe(
+            df[display_columns],
+            use_container_width=True,
+            hide_index=True
+        )
+
+        # Select token
+        st.subheader("🔍 Selecionar token para auditoria")
+
+        options = list(range(len(df)))
+
+        selected_index = st.selectbox(
+            "Token",
+            options,
+            format_func=lambda i: (
+                f"{df.iloc[i].get('Symbol', 'N/A')} — "
+                f"{df.iloc[i].get('Name', 'Unknown')} — "
+                f"Score {df.iloc[i].get('AATS_SCORE', 0)}"
+            )
+        )
+
+        selected = df.iloc[selected_index]
+
+        st.code(str(selected.get("Address", "")))
+
+        # ==================================
+        # SECURITY + HOLDERS AUDIT
+        # ==================================
+
+        st.subheader("🛡️ Blockchain Security Audit")
+
+        if not RPC_URL:
+
+            st.warning(
+                "Configura HELIUS_RPC_URL nos Secrets "
+                "do Streamlit para ativar a auditoria on-chain."
+            )
+
+        elif st.button("Executar auditoria completa"):
+
+            mint_address = str(selected.get("Address", ""))
+
+            with st.spinner(
+                "A consultar a blockchain Solana..."
+            ):
+
+                try:
+
+                    security = inspect_token_security(
+                        RPC_URL,
+                        mint_address
+                    )
+
+                    holders = analyse_holders(
+                        RPC_URL,
+                        mint_address
+                    )
+
+                    liquidity = selected.get("Liquidity_USD")
+                    ratio = selected.get(
+                        "Volume_Liquidity_Ratio"
+                    )
+
+                    skeptic_input = {
+                        "liquidity_usd": (
+                            float(liquidity)
+                            if pd.notna(liquidity) else None
+                        ),
+                        "top5_holder_pct": (
+                            holders.get("top5_holder_pct")
+                        ),
+                        "mint_authority_revoked": (
+                            security.get("mint_authority_revoked")
+                        ),
+                        "freeze_authority_revoked": (
+                            security.get("freeze_authority_revoked")
+                        ),
+                        "extensions_verified": (
+                            security.get("extensions_verified")
+                        ),
+                        "extensions": security.get("extensions"),
+                        "volume_liquidity_ratio": (
+                            float(ratio)
+                            if pd.notna(ratio) else None
+                        )
+                    }
+
+                    skeptic_report = skeptic_agent(
+                        skeptic_input
+                    )
+
+                    # Missing agents remain unapproved.
+                    chief_report = chief_decision(
+                        scout_approved=(
+                            selected.get("STATUS") == "WATCHLIST"
+                        ),
+                        charts_approved=False,
+                        news_approved=False,
+                        sentiment_approved=False,
+                        skeptic_report=skeptic_report
+                    )
+
+                    st.session_state.audit_report = {
+                        "security": security,
+                        "holders": holders,
+                        "skeptic": skeptic_report,
+                        "chief": chief_report,
+                        "token": str(
+                            selected.get("Symbol", "Unknown")
+                        )
+                    }
+
+                except Exception as error:
+                    st.error(
+                        f"Erro durante a auditoria: {error}"
+                    )
+
 
 # ==========================================
-# RESULTADO DA ANÁLISE
+# AUDIT RESULTS
 # ==========================================
 
-if st.session_state.analysis:
+if st.session_state.audit_report:
 
-    report = st.session_state.analysis
+    report = st.session_state.audit_report
 
     st.divider()
-    st.header("🧠 AATS Multi-Agent Analysis")
+    st.header("🧠 AATS Multi-Agent Report")
 
-    a, b, c = st.columns(3)
+    security = report["security"]
+    holders = report["holders"]
+    skeptic = report["skeptic"]
+    chief = report["chief"]
 
-    a.metric("SCOUT SCORE", f"{report['score']}/6")
+    st.subheader("1. Security")
 
-    b.metric(
-        "SKEPTIC",
-        "VETO" if report["skeptic"]["veto"] else "APPROVED"
+    st.write(
+        "**Security status:**",
+        security.get("security_status")
     )
 
-    c.metric(
-        "Token",
-        report["name"]
+    st.write(
+        "**Token program:**",
+        security.get("program")
     )
 
-    st.subheader("⚠️ SCOUT warnings")
+    st.write(
+        "**Mint authority revoked:**",
+        security.get("mint_authority_revoked")
+    )
 
-    if report["warnings"]:
-        for warning in report["warnings"]:
-            st.warning(warning)
+    st.write(
+        "**Freeze authority revoked:**",
+        security.get("freeze_authority_revoked")
+    )
+
+    st.write(
+        "**Extensions verified:**",
+        security.get("extensions_verified")
+    )
+
+    st.write(
+        "**Extensions:**",
+        security.get("extensions")
+    )
+
+    st.subheader("2. Holders")
+
+    st.metric(
+        "Top 5 concentration",
+        f"{holders['top5_holder_pct']:.2f}%"
+    )
+
+    st.metric(
+        "Top 10 concentration",
+        f"{holders['top10_holder_pct']:.2f}%"
+    )
+
+    st.warning(
+        "Auditoria parcial: apenas as 20 maiores contas "
+        "foram analisadas. Não representa todos os detentores."
+    )
+
+    st.subheader("3. SKEPTIC")
+
+    st.write("**Decision:**", skeptic.decision)
+
+    if skeptic.veto:
+        st.error("SKEPTIC VETO — Token bloqueado.")
     else:
-        st.success("SCOUT não identificou alertas nos critérios analisados.")
+        st.success("Sem veto nos controlos implementados.")
 
-    st.subheader("🛡️ SKEPTIC review")
-
-    for risk in report["skeptic"]["critical_risks"]:
+    for risk in skeptic.critical_risks:
         st.error(risk)
 
-    for missing in report["skeptic"]["missing_data"]:
+    for warning in skeptic.warnings:
+        st.warning(warning)
+
+    for missing in skeptic.missing_data:
         st.warning(missing)
 
-    if not report["skeptic"]["veto"]:
-        st.success("SKEPTIC: sem veto nos controlos disponíveis.")
+    st.subheader("4. CHIEF")
 
-    st.divider()
-    st.subheader("💶 Paper Trade")
-
-    amount = st.number_input(
-        "Valor virtual da compra (€)",
-        min_value=0.0,
-        max_value=MAX_TRADE,
-        value=5.0,
-        step=1.0,
-        key="trade_amount"
+    st.write(
+        "**Decision:**",
+        chief.get("decision")
     )
 
-    if st.button("🚀 Executar compra simulada"):
+    st.write(
+        "**Reason:**",
+        chief.get("reason")
+    )
 
-        risk = risk_manager(
-            amount,
-            report["skeptic"],
-            report["score"]
+    if chief.get("rejected_agents"):
+        st.error(
+            "Agentes sem aprovação: "
+            + ", ".join(chief["rejected_agents"])
         )
 
-        if risk["approved"]:
+    # ==================================
+    # RISK MANAGER — READINESS CHECK
+    # ==================================
 
-            st.session_state.balance -= amount
+    st.subheader("5. Risk Manager")
 
-            st.session_state.positions.append({
-                "token": report["name"],
-                "mint": report["mint"],
-                "amount": amount,
-                "entry": datetime.now().isoformat()
-            })
+    risk_report = risk_manager(
+        skeptic_report=skeptic,
+        trade_amount=5.0,
+        daily_loss=0.0,
+        open_positions=len(st.session_state.positions),
+        total_exposure=invested,
+        available_balance=st.session_state.balance
+    )
 
-            st.session_state.history.append({
-                "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
-                "token": report["name"],
-                "action": "PAPER BUY",
-                "amount": amount
-            })
+    if risk_report["approved"]:
+        st.success(
+            "Controlos de risco aprovados para uma "
+            "eventual revisão adicional."
+        )
+    else:
+        st.error("Risk Manager: operação rejeitada.")
 
-            st.success("Compra simulada executada!")
-            st.rerun()
+        for blocker in risk_report["blockers"]:
+            st.write(f"• {blocker}")
 
-        else:
-            st.error("RISK MANAGER: OPERAÇÃO REJEITADA")
+    # The Chief gate is mandatory.
+    if chief.get("decision") != "APPROVED_FOR_RISK_REVIEW":
+        st.error(
+            "PAPER BUY BLOQUEADO — O CHIEF não autorizou "
+            "a operação."
+        )
 
-            for blocker in risk["blockers"]:
-                st.error(blocker)
+    else:
+        st.warning(
+            "A aprovação do CHIEF não executa uma compra. "
+            "É necessária uma revisão adicional."
+        )
+
 
 # ==========================================
-# POSIÇÕES ABERTAS
+# PAPER PORTFOLIO
 # ==========================================
 
 st.divider()
-st.header("📊 Open Positions")
+st.header("💶 Paper Trading Portfolio")
+
+st.write(
+    "A abertura de posições está desativada nesta versão. "
+    "Primeiro temos de implementar e validar os agentes em falta."
+)
 
 if st.session_state.positions:
 
-    for index, position in enumerate(
-        st.session_state.positions
-    ):
-
-        col1, col2, col3 = st.columns(3)
-
-        col1.write(f"**{position['token']}**")
-        col2.write(f"Investido: €{position['amount']:.2f}")
-
-        if col3.button("Fechar posição", key=f"close_{index}"):
-
-            amount = position["amount"]
-
-            st.session_state.balance += amount
-
-            st.session_state.history.append({
-                "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
-                "token": position["token"],
-                "action": "PAPER SELL",
-                "amount": amount
-            })
-
-            st.session_state.positions.pop(index)
-            st.rerun()
+    st.dataframe(
+        pd.DataFrame(st.session_state.positions),
+        use_container_width=True
+    )
 
 else:
+
     st.info("Ainda não existem posições abertas.")
 
+
 # ==========================================
-# HISTÓRICO
+# HISTORY
 # ==========================================
 
 st.divider()
@@ -429,19 +493,23 @@ st.header("📜 Trading History")
 
 if st.session_state.history:
 
-    df = pd.DataFrame(st.session_state.history)
-    st.dataframe(df, use_container_width=True)
+    st.dataframe(
+        pd.DataFrame(st.session_state.history),
+        use_container_width=True
+    )
 
 else:
-    st.info("Ainda não foram realizadas operações.")
+
+    st.info("Ainda não existem operações registadas.")
+
 
 # ==========================================
-# RODAPÉ
+# FOOTER
 # ==========================================
 
 st.divider()
 
 st.caption(
-    "AATS v0.1 | Paper Trading | "
-    "Simulação educativa — não constitui aconselhamento financeiro."
+    "AATS v0.2 | Solana | Paper Trading | "
+    "Análise experimental — não constitui aconselhamento financeiro."
 )
