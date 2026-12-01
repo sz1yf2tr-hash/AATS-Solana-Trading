@@ -241,9 +241,11 @@ if df is not None:
         elif st.button("Executar CHARTS"):
             with st.spinner("A recolher candles históricos..."):
                 try:
+                    # Positional arguments avoid a keyword-name mismatch
+                    # if the deployed module has a different parameter label.
                     chart_result = analyse_charts(
-                        pair_address=pair_address,
-                        token_address=mint_address
+                        pair_address,
+                        mint_address
                     )
                     st.session_state.chart_report = chart_result
                     st.session_state.chart_mint = mint_address
