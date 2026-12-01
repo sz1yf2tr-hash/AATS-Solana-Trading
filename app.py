@@ -6,9 +6,9 @@ import plotly.graph_objects as go
 from aats.scout import run_scout
 from aats.market_analysis import analyse_market
 from aats.charts import (
-    analyse_charts,
     get_ohlcv,
-    calculate_indicators
+    calculate_indicators,
+    analyse_charts
 )
 from aats.holders import analyse_holders
 from aats.security import inspect_token_security
@@ -18,8 +18,7 @@ from aats.risk_manager import risk_manager
 
 
 # =========================================================
-# AATS — AI AUTONOMOUS TRADING SYSTEM
-# PAPER TRADING / READ-ONLY
+# CONFIGURATION
 # =========================================================
 
 st.set_page_config(
@@ -30,7 +29,7 @@ st.set_page_config(
 
 INITIAL_CAPITAL_EUR = 100.00
 
-DEFAULT_STATE = {
+for key, default in {
     "scan_results": None,
     "chart_report": None,
     "chart_data": None,
@@ -40,11 +39,24 @@ DEFAULT_STATE = {
     "balance": INITIAL_CAPITAL_EUR,
     "positions": [],
     "history": []
-}
-
-for key, value in DEFAULT_STATE.items():
+}.items():
     if key not in st.session_state:
-        st.session_state[key] = value
+        st.session_state[key] = default
+
+
+# =========================================================
+# CACHE — EVITA PEDIDOS REPETIDOS À GECKOTERMINAL
+# =========================================================
+
+@st.cache_data(ttl=60, show_spinner=False)
+def cached_ohlcv(pair_address, token_address):
+    return get_ohlcv(
+        pair_address=pair_address,
+        token_address=token_address,
+        timeframe="minute",
+        aggregate=1,
+        limit=100
+    )
 
 
 # =========================================================
@@ -74,8 +86,8 @@ st.warning(
 
 st.info(
     "NEWS e SENTIMENT ainda não estão implementados. "
-    "O CHIEF mantém as operações bloqueadas até existirem "
-    "aprovações reais desses agentes."
+    "O CHIEF mantém as operações bloqueadas até esses agentes "
+    "terem aprovações reais."
 )
 
 
@@ -97,8 +109,8 @@ else:
     st.sidebar.warning("Helius RPC não configurada")
 
 if st.sidebar.button("Reiniciar sessão"):
-    for key in DEFAULT_STATE:
-        st.session_state.pop(key, None)
+    for key in list(st.session_state.keys()):
+        del st.session_state[key]
     st.rerun()
 
 
@@ -115,20 +127,9 @@ available_balance = float(st.session_state.balance)
 
 col1, col2, col3 = st.columns(3)
 
-col1.metric(
-    "Saldo virtual",
-    f"€{available_balance:.2f}"
-)
-
-col2.metric(
-    "Capital investido",
-    f"€{invested_eur:.2f}"
-)
-
-col3.metric(
-    "Posições abertas",
-    len(st.session_state.positions)
-)
+col1.metric("Saldo virtual", f"€{available_balance:.2f}")
+col2.metric("Capital investido", f"€{invested_eur:.2f}")
+col3.metric("Posições abertas", len(st.session_state.positions))
 
 st.divider()
 
@@ -140,8 +141,7 @@ st.divider()
 st.header("🔎 SCOUT — Solana Token Scanner")
 
 st.write(
-    "Descobre tokens e recolhe dados de mercado através "
-    "do DexScreener."
+    "Descobre tokens e recolhe dados de mercado através do DexScreener."
 )
 
 if st.button("Executar SCOUT", type="primary"):
@@ -150,7 +150,6 @@ if st.button("Executar SCOUT", type="primary"):
 
         try:
             scout_result = run_scout()
-
             raw_market_data = scout_result.get("market_data")
 
             market_df = analyse_market(raw_market_data)
@@ -159,7 +158,6 @@ if st.button("Executar SCOUT", type="primary"):
                 market_df = pd.DataFrame()
 
             st.session_state.scan_results = market_df
-
             st.session_state.chart_report = None
             st.session_state.chart_data = None
             st.session_state.chart_mint = None
@@ -218,9 +216,9 @@ if df is not None:
             hide_index=True
         )
 
-        # =================================================
+        # -------------------------------------------------
         # TOKEN SELECTION
-        # =================================================
+        # -------------------------------------------------
 
         st.subheader("Selecionar token")
 
@@ -257,15 +255,15 @@ if df is not None:
 
 
         # =================================================
-        # CHARTS — TECHNICAL ANALYSIS
+        # CHARTS — ONE API REQUEST
         # =================================================
 
         st.divider()
         st.header("📈 CHARTS — Technical Analysis")
 
         st.write(
-            "Análise técnica com RSI, EMA 9, EMA 21, MACD "
-            "e Momentum através de candles históricos."
+            "RSI, EMA 9, EMA 21, MACD e Momentum através "
+            "de candles históricos."
         )
 
         if not mint_address:
@@ -274,9 +272,7 @@ if df is not None:
 
         elif not pair_address:
 
-            st.warning(
-                "Este token não tem Pair Address identificado."
-            )
+            st.warning("Este token não tem Pair Address identificado.")
 
         elif st.button("Executar CHARTS"):
 
@@ -285,38 +281,60 @@ if df is not None:
             ):
 
                 try:
-                    # Análise técnica
-                    chart_result = analyse_charts(
-                        pair_address=pair_address,
-                        token_address=mint_address
+                    # ÚNICA consulta à GeckoTerminal nesta análise.
+                    candles = cached_ohlcv(
+                        pair_address,
+                        mint_address
                     )
 
+                    if candles is None or candles.empty:
+
+                        error_message = (
+                            candles.attrs.get(
+                                "error",
+                                "Não foram recebidos candles."
+                            )
+                            if candles is not None
+                            else "Não foram recebidos candles."
+                        )
+
+                        chart_result = {
+                            "decision": "INSUFFICIENT DATA",
+                            "approved": False,
+                            "reason": error_message,
+                            "score": 0,
+                            "candles": 0,
+                            "indicators": {},
+                            "warnings": []
+                        }
+
+                        indicator_data = None
+
+                    else:
+
+                        # Calcular indicadores uma única vez.
+                        indicator_data = calculate_indicators(candles)
+
+                        # Reutilizar os mesmos candles e indicadores.
+                        chart_result = analyse_charts(
+                            pair_address=pair_address,
+                            token_address=mint_address,
+                            candles=candles,
+                            indicator_data=indicator_data
+                        )
+
                     st.session_state.chart_report = chart_result
+
+                    st.session_state.chart_data = (
+                        indicator_data
+                        if indicator_data is not None
+                        else None
+                    )
+
                     st.session_state.chart_mint = mint_address
                     st.session_state.chart_pair = pair_address
 
-                    # Recolher candles para construir os gráficos
-                    candles = get_ohlcv(
-                        pair_address=pair_address,
-                        token_address=mint_address,
-                        timeframe="minute",
-                        aggregate=1,
-                        limit=100
-                    )
-
-                    if candles is not None and not candles.empty:
-
-                        indicator_data = calculate_indicators(candles)
-
-                        if indicator_data is not None:
-
-                            st.session_state.chart_data = indicator_data
-
-                        else:
-                            st.session_state.chart_data = None
-
-                    else:
-                        st.session_state.chart_data = None
+                    st.session_state.audit_report = None
 
                 except Exception as error:
 
@@ -336,7 +354,7 @@ if df is not None:
 
 
         # =================================================
-        # DISPLAY CHARTS
+        # DISPLAY CHARTS RESULTS
         # =================================================
 
         chart_report = st.session_state.chart_report
@@ -427,9 +445,9 @@ if df is not None:
                 )
 
 
-            # =================================================
-            # CANDLESTICK + EMA CHART
-            # =================================================
+            # -------------------------------------------------
+            # CANDLESTICK + EMA
+            # -------------------------------------------------
 
             chart_df = st.session_state.chart_data
 
@@ -482,7 +500,7 @@ if df is not None:
                     xaxis_title="Hora",
                     yaxis_title="Preço USD",
                     xaxis_rangeslider_visible=False,
-                    height=550,
+                    height=500,
                     template="plotly_dark",
                     legend=dict(orientation="h")
                 )
@@ -493,9 +511,9 @@ if df is not None:
                 )
 
 
-                # =================================================
-                # RSI CHART
-                # =================================================
+                # -------------------------------------------------
+                # RSI
+                # -------------------------------------------------
 
                 st.subheader("RSI — Relative Strength Index")
 
@@ -525,7 +543,7 @@ if df is not None:
                 rsi_figure.update_layout(
                     title="RSI 14",
                     yaxis=dict(range=[0, 100]),
-                    height=350,
+                    height=320,
                     template="plotly_dark"
                 )
 
@@ -538,10 +556,8 @@ if df is not None:
 
                 st.warning(
                     "Não existem candles suficientes para desenhar "
-                    "os gráficos. A análise técnica continua disponível "
-                    "quando existirem dados suficientes."
+                    "os gráficos. São necessários pelo menos 35."
                 )
-
 
             for warning in chart_report.get("warnings", []):
                 st.warning(warning)
@@ -592,7 +608,8 @@ if df is not None:
                     skeptic_input = {
                         "liquidity_usd": (
                             float(liquidity_value)
-                            if pd.notna(liquidity_value) else None
+                            if pd.notna(liquidity_value)
+                            else None
                         ),
                         "top5_holder_pct": holders.get(
                             "top5_holder_pct"
@@ -609,7 +626,8 @@ if df is not None:
                         "extensions": security.get("extensions"),
                         "volume_liquidity_ratio": (
                             float(ratio_value)
-                            if pd.notna(ratio_value) else None
+                            if pd.notna(ratio_value)
+                            else None
                         )
                     }
 
@@ -669,36 +687,21 @@ if audit_report is not None:
 
     st.subheader("1. Security")
 
-    st.write(
-        "**Security status:**",
-        security.get("security_status")
-    )
-
-    st.write(
-        "**Token program:**",
-        security.get("program")
-    )
-
+    st.write("**Security status:**", security.get("security_status"))
+    st.write("**Token program:**", security.get("program"))
     st.write(
         "**Mint authority revoked:**",
         security.get("mint_authority_revoked")
     )
-
     st.write(
         "**Freeze authority revoked:**",
         security.get("freeze_authority_revoked")
     )
-
     st.write(
         "**Extensions verified:**",
         security.get("extensions_verified")
     )
-
-    st.write(
-        "**Extensions:**",
-        security.get("extensions")
-    )
-
+    st.write("**Extensions:**", security.get("extensions"))
 
     st.subheader("2. Holders")
 
@@ -719,24 +722,14 @@ if audit_report is not None:
         "foram analisadas. Não representa todos os detentores."
     )
 
-
     st.subheader("3. SKEPTIC")
 
-    skeptic_decision = getattr(
-        skeptic,
-        "decision",
-        "UNKNOWN"
+    st.write(
+        "**Decision:**",
+        getattr(skeptic, "decision", "UNKNOWN")
     )
 
-    skeptic_veto = getattr(
-        skeptic,
-        "veto",
-        True
-    )
-
-    st.write("**Decision:**", skeptic_decision)
-
-    if skeptic_veto:
+    if getattr(skeptic, "veto", True):
         st.error("SKEPTIC VETO — Token bloqueado.")
     else:
         st.success("Sem veto nos controlos implementados.")
@@ -750,33 +743,18 @@ if audit_report is not None:
     for missing in getattr(skeptic, "missing_data", []):
         st.warning(missing)
 
-
     st.subheader("4. CHARTS")
 
     if charts is None:
         st.warning("Não existe aprovação técnica para este token.")
     else:
-        st.write(
-            "**Decision:**",
-            charts.get("decision")
-        )
-        st.write(
-            "**Technical score:**",
-            charts.get("score", 0)
-        )
-
+        st.write("**Decision:**", charts.get("decision"))
+        st.write("**Technical score:**", charts.get("score", 0))
 
     st.subheader("5. CHIEF")
 
-    st.write(
-        "**Decision:**",
-        chief.get("decision")
-    )
-
-    st.write(
-        "**Reason:**",
-        chief.get("reason")
-    )
+    st.write("**Decision:**", chief.get("decision"))
+    st.write("**Reason:**", chief.get("reason"))
 
     rejected_agents = chief.get("rejected_agents", [])
 
@@ -786,12 +764,11 @@ if audit_report is not None:
             + ", ".join(rejected_agents)
         )
 
-
     st.subheader("6. Risk Manager")
 
     st.caption(
-        "Pré-verificação de risco. A contabilidade de P/L "
-        "e posições ainda não está integrada."
+        "Pré-verificação de risco. O P/L diário e a contabilidade "
+        "de posições ainda não estão integrados."
     )
 
     risk_result = risk_manager(
@@ -811,7 +788,6 @@ if audit_report is not None:
         for blocker in risk_result.get("blockers", []):
             st.write(f"- {blocker}")
 
-
     if chief.get("decision") != "APPROVED_FOR_RISK_REVIEW":
         st.error(
             "PAPER BUY BLOQUEADO — o CHIEF não autorizou a operação."
@@ -827,37 +803,31 @@ st.header("💼 Paper Trading Portfolio")
 
 st.write(
     "A abertura e o fecho de posições continuam desativados. "
-    "Esta versão serve para validar a análise e os agentes."
+    "Esta versão serve para validar os dados e os agentes."
 )
 
 if st.session_state.positions:
-
     st.dataframe(
         pd.DataFrame(st.session_state.positions),
         use_container_width=True
     )
-
 else:
-
     st.info("Ainda não existem posições abertas.")
 
 
 # =========================================================
-# HISTORY
+# TRADING HISTORY
 # =========================================================
 
 st.divider()
 st.header("Trading History")
 
 if st.session_state.history:
-
     st.dataframe(
         pd.DataFrame(st.session_state.history),
         use_container_width=True
     )
-
 else:
-
     st.info("Ainda não existem operações registadas.")
 
 
@@ -868,6 +838,6 @@ else:
 st.divider()
 
 st.caption(
-    "AATS v0.6 | Solana | Paper Trading | "
+    "AATS v0.7 | Solana | Paper Trading | "
     "Sistema experimental — não constitui aconselhamento financeiro."
 )
