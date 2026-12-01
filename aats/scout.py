@@ -8,14 +8,11 @@ TIMEOUT = 30
 
 
 def scout_solana():
-    """Discover recently listed Solana token profiles."""
-
     url = f"{DEX_API}/token-profiles/latest/v1"
 
     try:
         response = requests.get(url, timeout=TIMEOUT)
         response.raise_for_status()
-
         tokens = response.json()
 
         return [
@@ -30,7 +27,6 @@ def scout_solana():
 
 
 def get_market_data(tokens):
-    """Retrieve market data and pool addresses."""
 
     addresses = list(dict.fromkeys(
         token["tokenAddress"]
@@ -41,15 +37,11 @@ def get_market_data(tokens):
     if not addresses:
         return pd.DataFrame()
 
-    url = (
-        f"{DEX_API}/tokens/v1/solana/"
-        f"{','.join(addresses)}"
-    )
+    url = f"{DEX_API}/tokens/v1/solana/{','.join(addresses)}"
 
     try:
         response = requests.get(url, timeout=TIMEOUT)
         response.raise_for_status()
-
         pairs = response.json()
 
         if not isinstance(pairs, list):
@@ -62,12 +54,8 @@ def get_market_data(tokens):
             matching = [
                 pair for pair in pairs
                 if address.lower() in [
-                    pair.get("baseToken", {}).get(
-                        "address", ""
-                    ).lower(),
-                    pair.get("quoteToken", {}).get(
-                        "address", ""
-                    ).lower()
+                    pair.get("baseToken", {}).get("address", "").lower(),
+                    pair.get("quoteToken", {}).get("address", "").lower()
                 ]
             ]
 
@@ -90,20 +78,16 @@ def get_market_data(tokens):
                 else quote
             )
 
-            transactions = best.get("txns") or {}
-            daily_transactions = transactions.get("h24") or {}
-
+            transactions = (best.get("txns") or {}).get("h24") or {}
             volume = best.get("volume") or {}
             liquidity = best.get("liquidity") or {}
 
             results.append({
                 "Name": token.get("name"),
                 "Symbol": token.get("symbol"),
-
-                # Token address
                 "Address": address,
 
-                # Pool address — required by CHARTS
+                # Required for CHARTS
                 "Pair_Address": best.get("pairAddress"),
 
                 "Price_USD": best.get("priceUsd"),
@@ -111,10 +95,8 @@ def get_market_data(tokens):
                 "Market_Cap_USD": best.get("marketCap"),
                 "FDV_USD": best.get("fdv"),
                 "Volume_24h_USD": volume.get("h24"),
-
-                "Buys_24h": daily_transactions.get("buys"),
-                "Sells_24h": daily_transactions.get("sells"),
-
+                "Buys_24h": transactions.get("buys"),
+                "Sells_24h": transactions.get("sells"),
                 "Pair_Age": best.get("pairCreatedAt"),
                 "DEX": best.get("dexId")
             })
@@ -127,7 +109,6 @@ def get_market_data(tokens):
 
 
 def run_scout():
-    """Run the complete SCOUT discovery process."""
 
     tokens = scout_solana()
     market_df = get_market_data(tokens)
