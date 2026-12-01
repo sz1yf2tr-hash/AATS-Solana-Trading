@@ -1,3 +1,4 @@
+
 import requests
 import pandas as pd
 import numpy as np
@@ -11,7 +12,7 @@ def get_ohlcv(
     pair_address,
     token_address=None,
     timeframe="minute",
-    aggregate=5,
+    aggregate=1,
     limit=100
 ):
     """Fetch historical OHLCV candles for the selected token in a pool."""
@@ -43,7 +44,6 @@ def get_ohlcv(
         "currency": "usd"
     }
 
-    # GeckoTerminal's token parameter chooses base or quote token by mint.
     if token_address:
         params["token"] = token_address
     else:
@@ -84,7 +84,10 @@ def get_ohlcv(
             "timestamp", "open", "high",
             "low", "close", "volume"
         ]:
-            df[column] = pd.to_numeric(df[column], errors="coerce")
+            df[column] = pd.to_numeric(
+                df[column],
+                errors="coerce"
+            )
 
         df = df.dropna(
             subset=[
@@ -114,12 +117,13 @@ def get_ohlcv(
             error.response.status_code
             if error.response is not None else "UNKNOWN"
         )
+
         message = f"Erro HTTP {status} da GeckoTerminal: {error}"
 
         if status == 429:
             message = (
                 "Limite de pedidos da GeckoTerminal atingido (HTTP 429). "
-                "Aguarda um pouco antes de repetir."
+                "Aguarda antes de repetir."
             )
 
         empty = pd.DataFrame()
@@ -128,12 +132,16 @@ def get_ohlcv(
 
     except requests.RequestException as error:
         empty = pd.DataFrame()
-        empty.attrs["error"] = f"Erro de ligação à GeckoTerminal: {error}"
+        empty.attrs["error"] = (
+            f"Erro de ligação à GeckoTerminal: {error}"
+        )
         return empty
 
     except (ValueError, TypeError, KeyError) as error:
         empty = pd.DataFrame()
-        empty.attrs["error"] = f"Erro ao interpretar OHLCV: {error}"
+        empty.attrs["error"] = (
+            f"Erro ao interpretar OHLCV: {error}"
+        )
         return empty
 
 
@@ -146,36 +154,77 @@ def calculate_indicators(df):
     result = df.copy()
     close = result["close"]
 
-    result["EMA_9"] = close.ewm(span=9, adjust=False).mean()
-    result["EMA_21"] = close.ewm(span=21, adjust=False).mean()
+    result["EMA_9"] = close.ewm(
+        span=9,
+        adjust=False
+    ).mean()
+
+    result["EMA_21"] = close.ewm(
+        span=21,
+        adjust=False
+    ).mean()
 
     delta = close.diff()
     gains = delta.clip(lower=0)
     losses = -delta.clip(upper=0)
 
     avg_gain = gains.ewm(
-        alpha=1 / 14, min_periods=14, adjust=False
+        alpha=1 / 14,
+        min_periods=14,
+        adjust=False
     ).mean()
+
     avg_loss = losses.ewm(
-        alpha=1 / 14, min_periods=14, adjust=False
+        alpha=1 / 14,
+        min_periods=14,
+        adjust=False
     ).mean()
 
     rs = avg_gain / avg_loss.replace(0, np.nan)
-    result["RSI_14"] = 100 - (100 / (1 + rs))
 
-    result.loc[(avg_loss == 0) & (avg_gain > 0), "RSI_14"] = 100
-    result.loc[(avg_gain == 0) & (avg_loss > 0), "RSI_14"] = 0
-    result.loc[(avg_gain == 0) & (avg_loss == 0), "RSI_14"] = 50
+    result["RSI_14"] = 100 - (
+        100 / (1 + rs)
+    )
 
-    ema12 = close.ewm(span=12, adjust=False).mean()
-    ema26 = close.ewm(span=26, adjust=False).mean()
+    result.loc[
+        (avg_loss == 0) & (avg_gain > 0),
+        "RSI_14"
+    ] = 100
+
+    result.loc[
+        (avg_gain == 0) & (avg_loss > 0),
+        "RSI_14"
+    ] = 0
+
+    result.loc[
+        (avg_gain == 0) & (avg_loss == 0),
+        "RSI_14"
+    ] = 50
+
+    ema12 = close.ewm(
+        span=12,
+        adjust=False
+    ).mean()
+
+    ema26 = close.ewm(
+        span=26,
+        adjust=False
+    ).mean()
 
     result["MACD"] = ema12 - ema26
+
     result["MACD_SIGNAL"] = result["MACD"].ewm(
-        span=9, adjust=False
+        span=9,
+        adjust=False
     ).mean()
-    result["MACD_HIST"] = result["MACD"] - result["MACD_SIGNAL"]
-    result["MOMENTUM_5"] = close.pct_change(periods=5) * 100
+
+    result["MACD_HIST"] = (
+        result["MACD"] - result["MACD_SIGNAL"]
+    )
+
+    result["MOMENTUM_5"] = (
+        close.pct_change(periods=5) * 100
+    )
 
     return result
 
@@ -183,7 +232,7 @@ def calculate_indicators(df):
 def analyse_charts(pair_address, token_address=None):
     """
     Analyse technical indicators for a Solana token.
-    This function is read-only and never executes trades.
+    Read-only: never executes trades.
     """
 
     def insufficient(reason, candle_count=0):
@@ -198,19 +247,21 @@ def analyse_charts(pair_address, token_address=None):
         }
 
     if not pair_address:
-        return insufficient("Pool / Pair address em falta.")
+        return insufficient(
+            "Pool / Pair address em falta."
+        )
 
     if not token_address:
         return insufficient(
-            "Token Mint Address em falta; não é possível identificar "
-            "qual dos ativos do par deve ser analisado."
+            "Token Mint Address em falta."
         )
 
+    # UPDATED: candles of 1 minute instead of 5 minutes.
     df = get_ohlcv(
         pair_address=pair_address,
         token_address=token_address,
         timeframe="minute",
-        aggregate=5,
+        aggregate=1,
         limit=100
     )
 
@@ -238,9 +289,15 @@ def analyse_charts(pair_address, token_address=None):
         )
 
     latest = result.iloc[-1]
+
     required = [
-        "RSI_14", "EMA_9", "EMA_21",
-        "MACD", "MACD_SIGNAL", "MACD_HIST", "MOMENTUM_5"
+        "RSI_14",
+        "EMA_9",
+        "EMA_21",
+        "MACD",
+        "MACD_SIGNAL",
+        "MACD_HIST",
+        "MOMENTUM_5"
     ]
 
     if latest[required].isna().any():
@@ -257,9 +314,21 @@ def analyse_charts(pair_address, token_address=None):
     macd_hist = float(latest["MACD_HIST"])
     momentum = float(latest["MOMENTUM_5"])
 
-    values = [rsi, ema9, ema21, macd, macd_signal, macd_hist, momentum]
+    values = [
+        rsi,
+        ema9,
+        ema21,
+        macd,
+        macd_signal,
+        macd_hist,
+        momentum
+    ]
+
     if not np.isfinite(values).all():
-        return insufficient("Foram calculados valores inválidos.", len(df))
+        return insufficient(
+            "Foram calculados valores inválidos.",
+            len(df)
+        )
 
     score = 0
     warnings = []
@@ -267,41 +336,61 @@ def analyse_charts(pair_address, token_address=None):
     if ema9 > ema21:
         score += 25
     else:
-        warnings.append("EMA 9 abaixo da EMA 21.")
+        warnings.append(
+            "EMA 9 abaixo da EMA 21."
+        )
 
     if macd > macd_signal:
         score += 25
     else:
-        warnings.append("MACD abaixo da linha de sinal.")
+        warnings.append(
+            "MACD abaixo da linha de sinal."
+        )
 
     if 50 <= rsi <= 70:
         score += 25
     elif rsi > 80:
-        warnings.append("RSI muito elevado; possível sobrecompra.")
+        warnings.append(
+            "RSI muito elevado; possível sobrecompra."
+        )
     elif rsi < 30:
-        warnings.append("RSI muito baixo; possível sobrevenda.")
+        warnings.append(
+            "RSI muito baixo; possível sobrevenda."
+        )
     else:
-        warnings.append("RSI sem confirmação de força compradora.")
+        warnings.append(
+            "RSI sem confirmação de força compradora."
+        )
 
     if momentum > 0:
         score += 25
     else:
-        warnings.append("Momentum negativo.")
+        warnings.append(
+            "Momentum negativo."
+        )
 
     if macd_hist < 0:
-        warnings.append("Histograma MACD negativo.")
+        warnings.append(
+            "Histograma MACD negativo."
+        )
 
-    approved = score >= 75 and 50 <= rsi <= 70 and momentum > 0
+    approved = (
+        score >= 75
+        and 50 <= rsi <= 70
+        and momentum > 0
+    )
 
     return {
         "decision": (
             "BULLISH SETUP — TECHNICAL PASS"
-            if approved else "NO TECHNICAL APPROVAL"
+            if approved
+            else "NO TECHNICAL APPROVAL"
         ),
         "approved": approved,
         "reason": (
             "Critérios técnicos preliminares satisfeitos."
-            if approved else "Os critérios técnicos não foram satisfeitos."
+            if approved
+            else "Os critérios técnicos não foram satisfeitos."
         ),
         "score": score,
         "candles": len(result),
