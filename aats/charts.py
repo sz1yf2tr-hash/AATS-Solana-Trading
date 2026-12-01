@@ -7,6 +7,8 @@ GECKO_API = "https://api.geckoterminal.com/api/v2"
 TIMEOUT = 30
 HEADERS = {"Accept": "application/json;version=20230203"}
 
+MIN_CANDLES = 26
+
 
 def get_ohlcv(
     pair_address,
@@ -15,7 +17,7 @@ def get_ohlcv(
     aggregate=1,
     limit=100
 ):
-    """Fetch historical OHLCV candles for the selected token in a pool."""
+    """Fetch historical OHLCV candles for the selected token."""
 
     if not pair_address:
         empty = pd.DataFrame()
@@ -41,13 +43,9 @@ def get_ohlcv(
     params = {
         "aggregate": aggregate,
         "limit": min(max(int(limit), 1), 1000),
-        "currency": "usd"
+        "currency": "usd",
+        "token": token_address if token_address else "base"
     }
-
-    if token_address:
-        params["token"] = token_address
-    else:
-        params["token"] = "base"
 
     try:
         response = requests.get(
@@ -148,7 +146,7 @@ def get_ohlcv(
 def calculate_indicators(df):
     """Calculate EMA, RSI, MACD and momentum."""
 
-    if df is None or len(df) < 35:
+    if df is None or len(df) < MIN_CANDLES:
         return None
 
     result = df.copy()
@@ -247,16 +245,11 @@ def analyse_charts(pair_address, token_address=None):
         }
 
     if not pair_address:
-        return insufficient(
-            "Pool / Pair address em falta."
-        )
+        return insufficient("Pool / Pair address em falta.")
 
     if not token_address:
-        return insufficient(
-            "Token Mint Address em falta."
-        )
+        return insufficient("Token Mint Address em falta.")
 
-    # UPDATED: candles of 1 minute instead of 5 minutes.
     df = get_ohlcv(
         pair_address=pair_address,
         token_address=token_address,
@@ -273,10 +266,10 @@ def analyse_charts(pair_address, token_address=None):
             )
         )
 
-    if len(df) < 35:
+    if len(df) < MIN_CANDLES:
         return insufficient(
             f"Foram recebidos apenas {len(df)} candles; "
-            "são necessários pelo menos 35.",
+            f"são necessários pelo menos {MIN_CANDLES}.",
             len(df)
         )
 
@@ -315,13 +308,8 @@ def analyse_charts(pair_address, token_address=None):
     momentum = float(latest["MOMENTUM_5"])
 
     values = [
-        rsi,
-        ema9,
-        ema21,
-        macd,
-        macd_signal,
-        macd_hist,
-        momentum
+        rsi, ema9, ema21, macd,
+        macd_signal, macd_hist, momentum
     ]
 
     if not np.isfinite(values).all():
@@ -336,43 +324,29 @@ def analyse_charts(pair_address, token_address=None):
     if ema9 > ema21:
         score += 25
     else:
-        warnings.append(
-            "EMA 9 abaixo da EMA 21."
-        )
+        warnings.append("EMA 9 abaixo da EMA 21.")
 
     if macd > macd_signal:
         score += 25
     else:
-        warnings.append(
-            "MACD abaixo da linha de sinal."
-        )
+        warnings.append("MACD abaixo da linha de sinal.")
 
     if 50 <= rsi <= 70:
         score += 25
     elif rsi > 80:
-        warnings.append(
-            "RSI muito elevado; possível sobrecompra."
-        )
+        warnings.append("RSI muito elevado; possível sobrecompra.")
     elif rsi < 30:
-        warnings.append(
-            "RSI muito baixo; possível sobrevenda."
-        )
+        warnings.append("RSI muito baixo; possível sobrevenda.")
     else:
-        warnings.append(
-            "RSI sem confirmação de força compradora."
-        )
+        warnings.append("RSI sem confirmação de força compradora.")
 
     if momentum > 0:
         score += 25
     else:
-        warnings.append(
-            "Momentum negativo."
-        )
+        warnings.append("Momentum negativo.")
 
     if macd_hist < 0:
-        warnings.append(
-            "Histograma MACD negativo."
-        )
+        warnings.append("Histograma MACD negativo.")
 
     approved = (
         score >= 75
