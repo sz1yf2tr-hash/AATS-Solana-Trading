@@ -1,10 +1,10 @@
 
 import streamlit as st
 import pandas as pd
-from datetime import datetime, timezone
 
 from aats.scout import run_scout
 from aats.market_analysis import analyse_market
+from aats.charts import analyse_charts
 from aats.holders import analyse_holders
 from aats.security import inspect_token_security
 from aats.skeptic import skeptic_agent
@@ -24,24 +24,21 @@ st.set_page_config(
 
 INITIAL_CAPITAL = 100.00
 
-if "scan_results" not in st.session_state:
-    st.session_state.scan_results = None
-
-if "audit_report" not in st.session_state:
-    st.session_state.audit_report = None
-
-if "balance" not in st.session_state:
-    st.session_state.balance = INITIAL_CAPITAL
-
-if "positions" not in st.session_state:
-    st.session_state.positions = []
-
-if "history" not in st.session_state:
-    st.session_state.history = []
+for key, default in {
+    "scan_results": None,
+    "chart_report": None,
+    "chart_pair": None,
+    "audit_report": None,
+    "balance": INITIAL_CAPITAL,
+    "positions": [],
+    "history": []
+}.items():
+    if key not in st.session_state:
+        st.session_state[key] = default
 
 
 # ==========================================
-# HELIUS RPC SECRET
+# HELIUS RPC
 # ==========================================
 
 try:
@@ -66,8 +63,8 @@ st.warning(
 )
 
 st.info(
-    "CHARTS, NEWS e SENTIMENT ainda não estão implementados. "
-    "O CHIEF bloqueia operações enquanto estes agentes não aprovarem."
+    "NEWS e SENTIMENT ainda não estão implementados. "
+    "O CHIEF continuará a bloquear operações."
 )
 
 
@@ -91,6 +88,8 @@ else:
 if st.sidebar.button("Reiniciar dados da sessão"):
     for key in [
         "scan_results",
+        "chart_report",
+        "chart_pair",
         "audit_report",
         "balance",
         "positions",
@@ -110,22 +109,11 @@ invested = sum(
     for position in st.session_state.positions
 )
 
-col1, col2, col3 = st.columns(3)
+c1, c2, c3 = st.columns(3)
 
-col1.metric(
-    "Saldo virtual",
-    f"€{st.session_state.balance:.2f}"
-)
-
-col2.metric(
-    "Capital investido",
-    f"€{invested:.2f}"
-)
-
-col3.metric(
-    "Posições abertas",
-    len(st.session_state.positions)
-)
+c1.metric("Saldo virtual", f"€{st.session_state.balance:.2f}")
+c2.metric("Capital investido", f"€{invested:.2f}")
+c3.metric("Posições abertas", len(st.session_state.positions))
 
 st.divider()
 
@@ -138,7 +126,7 @@ st.header("🔎 SCOUT — Solana Token Scanner")
 
 st.write(
     "Descoberta de tokens recentes e recolha automática "
-    "de dados de mercado através do DexScreener."
+    "de dados através do DexScreener."
 )
 
 if st.button("🚀 Executar SCOUT", type="primary"):
@@ -153,11 +141,12 @@ if st.button("🚀 Executar SCOUT", type="primary"):
             )
 
             st.session_state.scan_results = market_df
+            st.session_state.chart_report = None
+            st.session_state.chart_pair = None
             st.session_state.audit_report = None
 
             st.success(
-                f"Scanner concluído. "
-                f"{len(market_df)} tokens com dados de mercado."
+                f"Scanner concluído: {len(market_df)} tokens analisados."
             )
 
         except Exception as error:
@@ -180,10 +169,7 @@ if st.session_state.scan_results is not None:
 
     else:
 
-        st.metric(
-            "Tokens analisados",
-            len(df)
-        )
+        st.metric("Tokens analisados", len(df))
 
         display_columns = [
             column for column in [
@@ -207,13 +193,13 @@ if st.session_state.scan_results is not None:
             hide_index=True
         )
 
-        # Select token
-        st.subheader("🔍 Selecionar token para auditoria")
+        st.divider()
+        st.subheader("🔍 Selecionar token")
 
         options = list(range(len(df)))
 
         selected_index = st.selectbox(
-            "Token",
+            "Token para análise",
             options,
             format_func=lambda i: (
                 f"{df.iloc[i].get('Symbol', 'N/A')} — "
@@ -224,28 +210,138 @@ if st.session_state.scan_results is not None:
 
         selected = df.iloc[selected_index]
 
-        st.code(str(selected.get("Address", "")))
+        mint_address = str(selected.get("Address", ""))
+        pair_address = selected.get("Pair_Address")
+
+        st.write("**Token mint address:**")
+        st.code(mint_address)
 
         # ==================================
-        # SECURITY + HOLDERS AUDIT
+        # CHARTS
         # ==================================
 
-        st.subheader("🛡️ Blockchain Security Audit")
+        st.divider()
+        st.header("📈 CHARTS — Technical Analysis")
+
+        if not pair_address or pd.isna(pair_address):
+
+            st.warning(
+                "Este resultado não contém Pair_Address. "
+                "Executa novamente o SCOUT com a versão atualizada de scout.py."
+            )
+
+        else:
+
+            st.write(
+                "Análise técnica com RSI, EMA, MACD e momentum "
+                "através de candles históricos."
+            )
+
+            if st.button("📈 Executar CHARTS"):
+
+                with st.spinner(
+                    "A recolher candles e calcular indicadores..."
+                ):
+
+                    try:
+                        chart_result = analyse_charts(
+                            str(pair_address)
+                        )
+
+                        st.session_state.chart_report = chart_result
+                        st.session_state.chart_pair = str(pair_address)
+
+                    except Exception as error:
+                        st.session_state.chart_report = None
+                        st.error(f"Erro no CHARTS: {error}")
+
+            chart_report = st.session_state.chart_report
+
+            if (
+                chart_report is not None
+                and st.session_state.chart_pair == str(pair_address)
+            ):
+
+                st.subheader("CHARTS Results")
+
+                st.write(
+                    "**Decision:**",
+                    chart_report.get("decision")
+                )
+
+                st.metric(
+                    "Technical Score",
+                    f"{chart_report.get('score', 0)}/100"
+                )
+
+                st.write(
+                    "**Candles analisados:**",
+                    chart_report.get("candles", 0)
+                )
+
+                indicators = chart_report.get("indicators", {})
+
+                if indicators:
+
+                    i1, i2, i3 = st.columns(3)
+
+                    i1.metric(
+                        "RSI 14",
+                        indicators.get("RSI_14", "N/A")
+                    )
+
+                    i2.metric(
+                        "EMA 9",
+                        f"{indicators.get('EMA_9', 0):.10f}"
+                    )
+
+                    i3.metric(
+                        "EMA 21",
+                        f"{indicators.get('EMA_21', 0):.10f}"
+                    )
+
+                    i4, i5, i6 = st.columns(3)
+
+                    i4.metric(
+                        "MACD",
+                        f"{indicators.get('MACD', 0):.10f}"
+                    )
+
+                    i5.metric(
+                        "MACD Signal",
+                        f"{indicators.get('MACD_SIGNAL', 0):.10f}"
+                    )
+
+                    i6.metric(
+                        "Momentum 5 candles",
+                        f"{indicators.get('MOMENTUM_5_PERCENT', 0):.2f}%"
+                    )
+
+                for warning in chart_report.get("warnings", []):
+                    st.warning(warning)
+
+                if chart_report.get("approved") is True:
+                    st.success("CHARTS: Technical approval.")
+                else:
+                    st.warning("CHARTS: Sem aprovação técnica.")
+
+        # ==================================
+        # SECURITY + HOLDERS + SKEPTIC
+        # ==================================
+
+        st.divider()
+        st.header("🛡️ Blockchain Security Audit")
 
         if not RPC_URL:
 
             st.warning(
                 "Configura HELIUS_RPC_URL nos Secrets "
-                "do Streamlit para ativar a auditoria on-chain."
+                "do Streamlit para ativar a auditoria."
             )
 
         elif st.button("Executar auditoria completa"):
 
-            mint_address = str(selected.get("Address", ""))
-
-            with st.spinner(
-                "A consultar a blockchain Solana..."
-            ):
+            with st.spinner("A consultar a blockchain Solana..."):
 
                 try:
 
@@ -260,26 +356,24 @@ if st.session_state.scan_results is not None:
                     )
 
                     liquidity = selected.get("Liquidity_USD")
-                    ratio = selected.get(
-                        "Volume_Liquidity_Ratio"
-                    )
+                    ratio = selected.get("Volume_Liquidity_Ratio")
 
                     skeptic_input = {
                         "liquidity_usd": (
                             float(liquidity)
                             if pd.notna(liquidity) else None
                         ),
-                        "top5_holder_pct": (
-                            holders.get("top5_holder_pct")
+                        "top5_holder_pct": holders.get(
+                            "top5_holder_pct"
                         ),
-                        "mint_authority_revoked": (
-                            security.get("mint_authority_revoked")
+                        "mint_authority_revoked": security.get(
+                            "mint_authority_revoked"
                         ),
-                        "freeze_authority_revoked": (
-                            security.get("freeze_authority_revoked")
+                        "freeze_authority_revoked": security.get(
+                            "freeze_authority_revoked"
                         ),
-                        "extensions_verified": (
-                            security.get("extensions_verified")
+                        "extensions_verified": security.get(
+                            "extensions_verified"
                         ),
                         "extensions": security.get("extensions"),
                         "volume_liquidity_ratio": (
@@ -288,16 +382,24 @@ if st.session_state.scan_results is not None:
                         )
                     }
 
-                    skeptic_report = skeptic_agent(
-                        skeptic_input
+                    skeptic_report = skeptic_agent(skeptic_input)
+
+                    current_chart = (
+                        st.session_state.chart_report
+                        if st.session_state.chart_pair == str(pair_address)
+                        else None
                     )
 
-                    # Missing agents remain unapproved.
+                    charts_approved = (
+                        current_chart is not None
+                        and current_chart.get("approved") is True
+                    )
+
                     chief_report = chief_decision(
                         scout_approved=(
                             selected.get("STATUS") == "WATCHLIST"
                         ),
-                        charts_approved=False,
+                        charts_approved=charts_approved,
                         news_approved=False,
                         sentiment_approved=False,
                         skeptic_report=skeptic_report
@@ -308,19 +410,16 @@ if st.session_state.scan_results is not None:
                         "holders": holders,
                         "skeptic": skeptic_report,
                         "chief": chief_report,
-                        "token": str(
-                            selected.get("Symbol", "Unknown")
-                        )
+                        "charts": current_chart,
+                        "token": str(selected.get("Symbol", "Unknown"))
                     }
 
                 except Exception as error:
-                    st.error(
-                        f"Erro durante a auditoria: {error}"
-                    )
+                    st.error(f"Erro durante a auditoria: {error}")
 
 
 # ==========================================
-# AUDIT RESULTS
+# MULTI-AGENT REPORT
 # ==========================================
 
 if st.session_state.audit_report:
@@ -337,51 +436,39 @@ if st.session_state.audit_report:
 
     st.subheader("1. Security")
 
-    st.write(
-        "**Security status:**",
-        security.get("security_status")
-    )
-
-    st.write(
-        "**Token program:**",
-        security.get("program")
-    )
-
+    st.write("**Security status:**", security.get("security_status"))
+    st.write("**Token program:**", security.get("program"))
     st.write(
         "**Mint authority revoked:**",
         security.get("mint_authority_revoked")
     )
-
     st.write(
         "**Freeze authority revoked:**",
         security.get("freeze_authority_revoked")
     )
-
     st.write(
         "**Extensions verified:**",
         security.get("extensions_verified")
     )
-
-    st.write(
-        "**Extensions:**",
-        security.get("extensions")
-    )
+    st.write("**Extensions:**", security.get("extensions"))
 
     st.subheader("2. Holders")
 
-    st.metric(
+    h1, h2 = st.columns(2)
+
+    h1.metric(
         "Top 5 concentration",
         f"{holders['top5_holder_pct']:.2f}%"
     )
 
-    st.metric(
+    h2.metric(
         "Top 10 concentration",
         f"{holders['top10_holder_pct']:.2f}%"
     )
 
     st.warning(
         "Auditoria parcial: apenas as 20 maiores contas "
-        "foram analisadas. Não representa todos os detentores."
+        "foram analisadas."
     )
 
     st.subheader("3. SKEPTIC")
@@ -402,17 +489,21 @@ if st.session_state.audit_report:
     for missing in skeptic.missing_data:
         st.warning(missing)
 
-    st.subheader("4. CHIEF")
+    st.subheader("4. CHARTS")
 
-    st.write(
-        "**Decision:**",
-        chief.get("decision")
-    )
+    charts = report.get("charts")
 
-    st.write(
-        "**Reason:**",
-        chief.get("reason")
-    )
+    if charts is None:
+        st.warning("CHARTS ainda não aprovou este token.")
+    else:
+        st.write("**Decision:**", charts.get("decision"))
+        st.write("**Score:**", charts.get("score", 0))
+        st.write("**Approved:**", charts.get("approved"))
+
+    st.subheader("5. CHIEF")
+
+    st.write("**Decision:**", chief.get("decision"))
+    st.write("**Reason:**", chief.get("reason"))
 
     if chief.get("rejected_agents"):
         st.error(
@@ -420,11 +511,12 @@ if st.session_state.audit_report:
             + ", ".join(chief["rejected_agents"])
         )
 
-    # ==================================
-    # RISK MANAGER — READINESS CHECK
-    # ==================================
+    st.subheader("6. Risk Manager")
 
-    st.subheader("5. Risk Manager")
+    st.caption(
+        "Pré-verificação ilustrativa: o cálculo diário de perdas "
+        "ainda não está ligado a um histórico diário de P/L."
+    )
 
     risk_report = risk_manager(
         skeptic_report=skeptic,
@@ -437,8 +529,7 @@ if st.session_state.audit_report:
 
     if risk_report["approved"]:
         st.success(
-            "Controlos de risco aprovados para uma "
-            "eventual revisão adicional."
+            "Controlos básicos de risco aprovados para revisão adicional."
         )
     else:
         st.error("Risk Manager: operação rejeitada.")
@@ -446,17 +537,9 @@ if st.session_state.audit_report:
         for blocker in risk_report["blockers"]:
             st.write(f"• {blocker}")
 
-    # The Chief gate is mandatory.
     if chief.get("decision") != "APPROVED_FOR_RISK_REVIEW":
         st.error(
-            "PAPER BUY BLOQUEADO — O CHIEF não autorizou "
-            "a operação."
-        )
-
-    else:
-        st.warning(
-            "A aprovação do CHIEF não executa uma compra. "
-            "É necessária uma revisão adicional."
+            "PAPER BUY BLOQUEADO — O CHIEF não autorizou a operação."
         )
 
 
@@ -468,8 +551,8 @@ st.divider()
 st.header("💶 Paper Trading Portfolio")
 
 st.write(
-    "A abertura de posições está desativada nesta versão. "
-    "Primeiro temos de implementar e validar os agentes em falta."
+    "A abertura de posições continua desativada. "
+    "Estamos a validar os agentes antes de implementar a simulação."
 )
 
 if st.session_state.positions:
@@ -510,6 +593,6 @@ else:
 st.divider()
 
 st.caption(
-    "AATS v0.2 | Solana | Paper Trading | "
+    "AATS v0.3 | Solana | Paper Trading | "
     "Análise experimental — não constitui aconselhamento financeiro."
 )
