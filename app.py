@@ -172,20 +172,21 @@ if st.session_state.scan_results is not None:
         st.metric("Tokens analisados", len(df))
 
         display_columns = [
-            column for column in [
-                "Name",
-                "Symbol",
-                "Address",
-                "Price_USD",
-                "Liquidity_USD",
-                "Market_Cap_USD",
-                "Volume_24h_USD",
-                "Buy_Pressure",
-                "AATS_SCORE",
-                "STATUS"
-            ]
-            if column in df.columns
-        ]
+    column for column in [
+        "Name",
+        "Symbol",
+        "Address",
+        "Pair_Address",
+        "Price_USD",
+        "Liquidity_USD",
+        "Market_Cap_USD",
+        "Volume_24h_USD",
+        "Buy_Pressure",
+        "AATS_SCORE",
+        "STATUS"
+    ]
+    if column in df.columns
+]
 
         st.dataframe(
             df[display_columns],
