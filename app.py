@@ -13,7 +13,7 @@ from aats.risk_manager import risk_manager
 
 
 # ==========================================
-# AATS — PAPER TRADING
+# AATS CONFIGURATION
 # ==========================================
 
 st.set_page_config(
@@ -24,17 +24,20 @@ st.set_page_config(
 
 INITIAL_CAPITAL = 100.00
 
-for key, default in {
+DEFAULTS = {
     "scan_results": None,
     "chart_report": None,
     "chart_pair": None,
+    "chart_token": None,
     "audit_report": None,
     "balance": INITIAL_CAPITAL,
     "positions": [],
     "history": []
-}.items():
+}
+
+for key, value in DEFAULTS.items():
     if key not in st.session_state:
-        st.session_state[key] = default
+        st.session_state[key] = value
 
 
 # ==========================================
@@ -54,17 +57,17 @@ except Exception:
 st.title("🚀 AATS — AI Autonomous Trading System")
 
 st.caption(
-    "Solana token intelligence | Multi-agent analysis | Risk management"
+    "Solana intelligence | Multi-agent analysis | Risk management"
 )
 
 st.warning(
     "PAPER TRADING — Apenas análise e simulação. "
-    "Não são executadas transações reais."
+    "Nenhuma transação real é executada."
 )
 
 st.info(
     "NEWS e SENTIMENT ainda não estão implementados. "
-    "O CHIEF continuará a bloquear operações."
+    "O CHIEF mantém as operações bloqueadas."
 )
 
 
@@ -73,6 +76,7 @@ st.info(
 # ==========================================
 
 st.sidebar.title("⚙️ AATS Control")
+
 st.sidebar.write("**Network:** Solana")
 st.sidebar.write("**Mode:** Paper Trading")
 st.sidebar.write("**Initial capital:** €100")
@@ -85,16 +89,10 @@ if RPC_URL:
 else:
     st.sidebar.warning("RPC não configurada")
 
+
 if st.sidebar.button("Reiniciar dados da sessão"):
-    for key in [
-        "scan_results",
-        "chart_report",
-        "chart_pair",
-        "audit_report",
-        "balance",
-        "positions",
-        "history"
-    ]:
+
+    for key in DEFAULTS:
         st.session_state.pop(key, None)
 
     st.rerun()
@@ -105,15 +103,26 @@ if st.sidebar.button("Reiniciar dados da sessão"):
 # ==========================================
 
 invested = sum(
-    position["amount"]
+    float(position["amount"])
     for position in st.session_state.positions
 )
 
 c1, c2, c3 = st.columns(3)
 
-c1.metric("Saldo virtual", f"€{st.session_state.balance:.2f}")
-c2.metric("Capital investido", f"€{invested:.2f}")
-c3.metric("Posições abertas", len(st.session_state.positions))
+c1.metric(
+    "Saldo virtual",
+    f"€{st.session_state.balance:.2f}"
+)
+
+c2.metric(
+    "Capital investido",
+    f"€{invested:.2f}"
+)
+
+c3.metric(
+    "Posições abertas",
+    len(st.session_state.positions)
+)
 
 st.divider()
 
@@ -134,6 +143,7 @@ if st.button("🚀 Executar SCOUT", type="primary"):
     with st.spinner("A procurar tokens Solana..."):
 
         try:
+
             scout_result = run_scout()
 
             market_df = analyse_market(
@@ -141,15 +151,19 @@ if st.button("🚀 Executar SCOUT", type="primary"):
             )
 
             st.session_state.scan_results = market_df
+
             st.session_state.chart_report = None
             st.session_state.chart_pair = None
+            st.session_state.chart_token = None
             st.session_state.audit_report = None
 
             st.success(
-                f"Scanner concluído: {len(market_df)} tokens analisados."
+                f"Scanner concluído: "
+                f"{len(market_df)} tokens analisados."
             )
 
         except Exception as error:
+
             st.error(f"Erro no SCOUT: {error}")
 
 
@@ -161,7 +175,7 @@ if st.session_state.scan_results is not None:
 
     df = st.session_state.scan_results
 
-    st.subheader("📊 Market Analysis")
+    st.header("📊 Market Analysis")
 
     if df.empty:
 
@@ -172,21 +186,21 @@ if st.session_state.scan_results is not None:
         st.metric("Tokens analisados", len(df))
 
         display_columns = [
-    column for column in [
-        "Name",
-        "Symbol",
-        "Address",
-        "Pair_Address",
-        "Price_USD",
-        "Liquidity_USD",
-        "Market_Cap_USD",
-        "Volume_24h_USD",
-        "Buy_Pressure",
-        "AATS_SCORE",
-        "STATUS"
-    ]
-    if column in df.columns
-]
+            column for column in [
+                "Name",
+                "Symbol",
+                "Address",
+                "Pair_Address",
+                "Price_USD",
+                "Liquidity_USD",
+                "Market_Cap_USD",
+                "Volume_24h_USD",
+                "Buy_Pressure",
+                "AATS_SCORE",
+                "STATUS"
+            ]
+            if column in df.columns
+        ]
 
         st.dataframe(
             df[display_columns],
@@ -194,7 +208,12 @@ if st.session_state.scan_results is not None:
             hide_index=True
         )
 
+        # ==================================
+        # TOKEN SELECTION
+        # ==================================
+
         st.divider()
+
         st.subheader("🔍 Selecionar token")
 
         options = list(range(len(df)))
@@ -211,138 +230,189 @@ if st.session_state.scan_results is not None:
 
         selected = df.iloc[selected_index]
 
-        mint_address = str(selected.get("Address", ""))
-        pair_address = selected.get("Pair_Address")
+        mint_address = str(
+            selected.get("Address", "")
+        )
 
-        st.write("**Token mint address:**")
+        pair_value = selected.get("Pair_Address")
+
+        pair_address = (
+            str(pair_value)
+            if pd.notna(pair_value)
+            else ""
+        )
+
+        st.write("**Token Mint Address:**")
         st.code(mint_address)
+
+        st.write("**Pool Address:**")
+
+        if pair_address:
+            st.code(pair_address)
+        else:
+            st.warning("Pool address indisponível.")
+
 
         # ==================================
         # CHARTS
         # ==================================
 
         st.divider()
+
         st.header("📈 CHARTS — Technical Analysis")
 
-        if not pair_address or pd.isna(pair_address):
+        st.write(
+            "Análise técnica com RSI, EMA, MACD e momentum "
+            "através de candles históricos de 5 minutos."
+        )
 
-            st.warning(
-                "Este resultado não contém Pair_Address. "
-                "Executa novamente o SCOUT com a versão atualizada de scout.py."
+        if not pair_address:
+
+            st.error(
+                "Não existe Pair_Address para este token. "
+                "Não é possível executar a análise técnica."
             )
 
-        else:
+        elif st.button("📈 Executar CHARTS"):
 
-            st.write(
-                "Análise técnica com RSI, EMA, MACD e momentum "
-                "através de candles históricos."
-            )
-
-            if st.button("📈 Executar CHARTS"):
-
-                with st.spinner(
-                    "A recolher candles e calcular indicadores..."
-                ):
-
-                    try:
-                        chart_result = analyse_charts(
-                            str(pair_address)
-                        )
-
-                        st.session_state.chart_report = chart_result
-                        st.session_state.chart_pair = str(pair_address)
-
-                    except Exception as error:
-                        st.session_state.chart_report = None
-                        st.error(f"Erro no CHARTS: {error}")
-
-            chart_report = st.session_state.chart_report
-
-            if (
-                chart_report is not None
-                and st.session_state.chart_pair == str(pair_address)
+            with st.spinner(
+                "A recolher candles históricos..."
             ):
 
-                st.subheader("CHARTS Results")
+                try:
 
-                st.write(
-                    "**Decision:**",
-                    chart_report.get("decision")
-                )
-
-                st.metric(
-                    "Technical Score",
-                    f"{chart_report.get('score', 0)}/100"
-                )
-
-                st.write(
-                    "**Candles analisados:**",
-                    chart_report.get("candles", 0)
-                )
-
-                indicators = chart_report.get("indicators", {})
-
-                if indicators:
-
-                    i1, i2, i3 = st.columns(3)
-
-                    i1.metric(
-                        "RSI 14",
-                        indicators.get("RSI_14", "N/A")
+                    chart_result = analyse_charts(
+                        pair_address=pair_address,
+                        token_address=mint_address
                     )
 
-                    i2.metric(
-                        "EMA 9",
-                        f"{indicators.get('EMA_9', 0):.10f}"
-                    )
+                    st.session_state.chart_report = chart_result
+                    st.session_state.chart_pair = pair_address
+                    st.session_state.chart_token = mint_address
 
-                    i3.metric(
-                        "EMA 21",
-                        f"{indicators.get('EMA_21', 0):.10f}"
-                    )
+                except Exception as error:
 
-                    i4, i5, i6 = st.columns(3)
+                    st.session_state.chart_report = {
+                        "decision": "ERROR",
+                        "approved": False,
+                        "reason": str(error),
+                        "score": 0,
+                        "candles": 0,
+                        "indicators": {},
+                        "warnings": []
+                    }
 
-                    i4.metric(
-                        "MACD",
-                        f"{indicators.get('MACD', 0):.10f}"
-                    )
+                    st.session_state.chart_pair = pair_address
+                    st.session_state.chart_token = mint_address
 
-                    i5.metric(
-                        "MACD Signal",
-                        f"{indicators.get('MACD_SIGNAL', 0):.10f}"
-                    )
-
-                    i6.metric(
-                        "Momentum 5 candles",
-                        f"{indicators.get('MOMENTUM_5_PERCENT', 0):.2f}%"
-                    )
-
-                for warning in chart_report.get("warnings", []):
-                    st.warning(warning)
-
-                if chart_report.get("approved") is True:
-                    st.success("CHARTS: Technical approval.")
-                else:
-                    st.warning("CHARTS: Sem aprovação técnica.")
 
         # ==================================
-        # SECURITY + HOLDERS + SKEPTIC
+        # CHARTS RESULTS
+        # ==================================
+
+        chart_report = st.session_state.chart_report
+
+        if (
+            chart_report is not None
+            and st.session_state.chart_pair == pair_address
+            and st.session_state.chart_token == mint_address
+        ):
+
+            st.subheader("CHARTS Results")
+
+            st.write(
+                "**Decision:**",
+                chart_report.get("decision")
+            )
+
+            st.write(
+                "**Reason:**",
+                chart_report.get("reason", "Not available")
+            )
+
+            c1, c2 = st.columns(2)
+
+            c1.metric(
+                "Technical Score",
+                f"{chart_report.get('score', 0)}/100"
+            )
+
+            c2.metric(
+                "Candles analysed",
+                chart_report.get("candles", 0)
+            )
+
+            indicators = chart_report.get(
+                "indicators", {}
+            )
+
+            if indicators:
+
+                st.subheader("Technical Indicators")
+
+                a, b, c = st.columns(3)
+
+                a.metric(
+                    "RSI 14",
+                    indicators.get("RSI_14", "N/A")
+                )
+
+                b.metric(
+                    "EMA 9",
+                    f"{indicators.get('EMA_9', 0):.10f}"
+                )
+
+                c.metric(
+                    "EMA 21",
+                    f"{indicators.get('EMA_21', 0):.10f}"
+                )
+
+                d, e, f = st.columns(3)
+
+                d.metric(
+                    "MACD",
+                    f"{indicators.get('MACD', 0):.10f}"
+                )
+
+                e.metric(
+                    "MACD Signal",
+                    f"{indicators.get('MACD_SIGNAL', 0):.10f}"
+                )
+
+                f.metric(
+                    "Momentum",
+                    f"{indicators.get('MOMENTUM_5_PERCENT', 0):.2f}%"
+                )
+
+            for warning in chart_report.get("warnings", []):
+                st.warning(warning)
+
+            if chart_report.get("approved") is True:
+                st.success("CHARTS: Technical approval.")
+            else:
+                st.warning("CHARTS: No technical approval.")
+
+
+        # ==================================
+        # BLOCKCHAIN SECURITY AUDIT
         # ==================================
 
         st.divider()
+
         st.header("🛡️ Blockchain Security Audit")
 
         if not RPC_URL:
 
             st.warning(
                 "Configura HELIUS_RPC_URL nos Secrets "
-                "do Streamlit para ativar a auditoria."
+                "do Streamlit."
             )
 
         elif st.button("Executar auditoria completa"):
 
-            with st.spinner("A consultar a blockchain Solana..."):
+            with st.spinner(
+                "A consultar a blockchain Solana..."
+            ):
 
                 try:
 
@@ -357,45 +427,64 @@ if st.session_state.scan_results is not None:
                     )
 
                     liquidity = selected.get("Liquidity_USD")
-                    ratio = selected.get("Volume_Liquidity_Ratio")
+                    ratio = selected.get(
+                        "Volume_Liquidity_Ratio"
+                    )
 
                     skeptic_input = {
+
                         "liquidity_usd": (
                             float(liquidity)
-                            if pd.notna(liquidity) else None
+                            if pd.notna(liquidity)
+                            else None
                         ),
+
                         "top5_holder_pct": holders.get(
                             "top5_holder_pct"
                         ),
+
                         "mint_authority_revoked": security.get(
                             "mint_authority_revoked"
                         ),
+
                         "freeze_authority_revoked": security.get(
                             "freeze_authority_revoked"
                         ),
+
                         "extensions_verified": security.get(
                             "extensions_verified"
                         ),
-                        "extensions": security.get("extensions"),
+
+                        "extensions": security.get(
+                            "extensions"
+                        ),
+
                         "volume_liquidity_ratio": (
                             float(ratio)
-                            if pd.notna(ratio) else None
+                            if pd.notna(ratio)
+                            else None
                         )
                     }
 
-                    skeptic_report = skeptic_agent(skeptic_input)
-
-                    current_chart = (
-                        st.session_state.chart_report
-                        if st.session_state.chart_pair == str(pair_address)
-                        else None
+                    skeptic_report = skeptic_agent(
+                        skeptic_input
                     )
+
+                    # CHARTS approval must match selected token
+                    current_chart = None
+
+                    if (
+                        st.session_state.chart_pair == pair_address
+                        and st.session_state.chart_token == mint_address
+                    ):
+                        current_chart = st.session_state.chart_report
 
                     charts_approved = (
                         current_chart is not None
                         and current_chart.get("approved") is True
                     )
 
+                    # NEWS and SENTIMENT are not implemented.
                     chief_report = chief_decision(
                         scout_approved=(
                             selected.get("STATUS") == "WATCHLIST"
@@ -412,11 +501,16 @@ if st.session_state.scan_results is not None:
                         "skeptic": skeptic_report,
                         "chief": chief_report,
                         "charts": current_chart,
-                        "token": str(selected.get("Symbol", "Unknown"))
+                        "token": str(
+                            selected.get("Symbol", "Unknown")
+                        )
                     }
 
                 except Exception as error:
-                    st.error(f"Erro durante a auditoria: {error}")
+
+                    st.error(
+                        f"Erro durante a auditoria: {error}"
+                    )
 
 
 # ==========================================
@@ -428,6 +522,7 @@ if st.session_state.audit_report:
     report = st.session_state.audit_report
 
     st.divider()
+
     st.header("🧠 AATS Multi-Agent Report")
 
     security = report["security"]
@@ -435,23 +530,41 @@ if st.session_state.audit_report:
     skeptic = report["skeptic"]
     chief = report["chief"]
 
+    # SECURITY
+
     st.subheader("1. Security")
 
-    st.write("**Security status:**", security.get("security_status"))
-    st.write("**Token program:**", security.get("program"))
+    st.write(
+        "**Security status:**",
+        security.get("security_status")
+    )
+
+    st.write(
+        "**Token program:**",
+        security.get("program")
+    )
+
     st.write(
         "**Mint authority revoked:**",
         security.get("mint_authority_revoked")
     )
+
     st.write(
         "**Freeze authority revoked:**",
         security.get("freeze_authority_revoked")
     )
+
     st.write(
         "**Extensions verified:**",
         security.get("extensions_verified")
     )
-    st.write("**Extensions:**", security.get("extensions"))
+
+    st.write(
+        "**Extensions:**",
+        security.get("extensions")
+    )
+
+    # HOLDERS
 
     st.subheader("2. Holders")
 
@@ -472,6 +585,8 @@ if st.session_state.audit_report:
         "foram analisadas."
     )
 
+    # SKEPTIC
+
     st.subheader("3. SKEPTIC")
 
     st.write("**Decision:**", skeptic.decision)
@@ -490,21 +605,38 @@ if st.session_state.audit_report:
     for missing in skeptic.missing_data:
         st.warning(missing)
 
+    # CHARTS
+
     st.subheader("4. CHARTS")
 
     charts = report.get("charts")
 
     if charts is None:
-        st.warning("CHARTS ainda não aprovou este token.")
+        st.warning("CHARTS sem aprovação técnica.")
     else:
-        st.write("**Decision:**", charts.get("decision"))
-        st.write("**Score:**", charts.get("score", 0))
-        st.write("**Approved:**", charts.get("approved"))
+        st.write(
+            "**Decision:**",
+            charts.get("decision")
+        )
+
+        st.write(
+            "**Technical Score:**",
+            charts.get("score", 0)
+        )
+
+    # CHIEF
 
     st.subheader("5. CHIEF")
 
-    st.write("**Decision:**", chief.get("decision"))
-    st.write("**Reason:**", chief.get("reason"))
+    st.write(
+        "**Decision:**",
+        chief.get("decision")
+    )
+
+    st.write(
+        "**Reason:**",
+        chief.get("reason")
+    )
 
     if chief.get("rejected_agents"):
         st.error(
@@ -512,10 +644,12 @@ if st.session_state.audit_report:
             + ", ".join(chief["rejected_agents"])
         )
 
+    # RISK MANAGER
+
     st.subheader("6. Risk Manager")
 
     st.caption(
-        "Pré-verificação ilustrativa: o cálculo diário de perdas "
+        "Pré-verificação de risco. O cálculo diário de perdas "
         "ainda não está ligado a um histórico diário de P/L."
     )
 
@@ -529,18 +663,22 @@ if st.session_state.audit_report:
     )
 
     if risk_report["approved"]:
+
         st.success(
-            "Controlos básicos de risco aprovados para revisão adicional."
+            "Controlos básicos de risco aprovados."
         )
+
     else:
+
         st.error("Risk Manager: operação rejeitada.")
 
         for blocker in risk_report["blockers"]:
             st.write(f"• {blocker}")
 
     if chief.get("decision") != "APPROVED_FOR_RISK_REVIEW":
+
         st.error(
-            "PAPER BUY BLOQUEADO — O CHIEF não autorizou a operação."
+            "PAPER BUY BLOQUEADO — CHIEF não autorizou a operação."
         )
 
 
@@ -549,11 +687,12 @@ if st.session_state.audit_report:
 # ==========================================
 
 st.divider()
+
 st.header("💶 Paper Trading Portfolio")
 
 st.write(
-    "A abertura de posições continua desativada. "
-    "Estamos a validar os agentes antes de implementar a simulação."
+    "A abertura de posições continua desativada "
+    enquanto os agentes em falta não forem implementados."
 )
 
 if st.session_state.positions:
@@ -573,6 +712,7 @@ else:
 # ==========================================
 
 st.divider()
+
 st.header("📜 Trading History")
 
 if st.session_state.history:
@@ -594,6 +734,6 @@ else:
 st.divider()
 
 st.caption(
-    "AATS v0.3 | Solana | Paper Trading | "
-    "Análise experimental — não constitui aconselhamento financeiro."
+    "AATS v0.4 | Solana | Paper Trading | "
+    "Experimental technical analysis."
 )
