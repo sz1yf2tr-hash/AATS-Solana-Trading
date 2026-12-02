@@ -1,0 +1,1 @@
+V7 candidate, paper only. Overlay requires original repository agents. No trusted token sentiment provider; entries remain blocked. Local checkpoints tested; Drive and live APIs not verified. V6 ValueError root cause unknown; nonfinite log handling and sanitized stack locations added. No real orders.
